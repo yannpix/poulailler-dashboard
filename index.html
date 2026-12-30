@@ -1,0 +1,384 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="dark">
+  <title>Poulailler – Télémétrie</title>
+  <script src="https://cdn.jsdelivr.net/npm/mqtt/dist/mqtt.min.js"></script>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #121212;
+      --card: #1e1e1e;
+      --text: #f0f0f0;
+      --muted: #9e9e9e;
+      --ok: #4caf50;
+      --warn: #ff9800;
+      --err: #f44336;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 20px;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+    header {
+      width: 100%;
+      max-width: 480px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 12px;
+    }
+    h1 { font-size: 1.4rem; font-weight: 600; }
+    #status {
+      font-size: 0.8rem;
+      padding: 4px 10px;
+      border-radius: 12px;
+      background: #333;
+      color: var(--warn);
+    }
+    #status.connected { color: var(--ok); background: rgba(76, 175, 80, 0.15); }
+    #status.error { color: var(--err); background: rgba(244, 67, 54, 0.15); }
+    .pulse-bar {
+      width: 100%;
+      max-width: 480px;
+      background: #181818;
+      border: 1px solid #262626;
+      border-radius: 10px;
+      padding: 10px 14px;
+      margin-bottom: 14px;
+      font-size: 0.82rem;
+      color: var(--muted);
+      display: flex;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .pulse-bar strong { color: var(--text); font-weight: 600; }
+    .grid {
+      width: 100%;
+      max-width: 480px;
+      display: grid;
+      gap: 14px;
+    }
+    .card {
+      background: var(--card);
+      border-radius: 14px;
+      padding: 18px 20px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border: 1px solid #2a2a2a;
+      transition: border-color 0.25s ease;
+    }
+    .card.state-ok { border-color: rgba(76, 175, 80, 0.45); }
+    .card.state-warn { border-color: rgba(255, 152, 0, 0.7); }
+    .card.state-err { border-color: rgba(244, 67, 54, 0.85); }
+    .label { font-size: 0.95rem; color: var(--muted); }
+    .time { font-size: 0.75rem; color: #777; margin-top: 4px; }
+    .age { font-size: 0.75rem; color: #a8a8a8; margin-top: 2px; }
+    .value-box { text-align: right; }
+    .value { font-size: 2rem; font-weight: 700; letter-spacing: -0.5px; }
+    .value.state-ok { color: var(--ok); }
+    .value.state-warn { color: var(--warn); }
+    .value.state-err { color: var(--err); }
+    .unit { font-size: 1.1rem; color: var(--muted); margin-left: 4px; }
+    .node-bar {
+      width: 100%;
+      max-width: 480px;
+      margin-top: 14px;
+      background: #181818;
+      border: 1px solid #262626;
+      border-radius: 10px;
+      padding: 10px 14px;
+      font-size: 0.8rem;
+      color: var(--muted);
+      display: flex;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .node-bar strong { color: var(--text); font-weight: 600; }
+    footer {
+      width: 100%;
+      max-width: 480px;
+      margin-top: 16px;
+      font-size: 0.75rem;
+      color: #666;
+      text-align: center;
+      word-break: break-all;
+    }
+  </style>
+</head>
+<body>
+
+  <header>
+    <h1>Poulailler</h1>
+    <span id="status">Connexion...</span>
+  </header>
+
+  <div class="pulse-bar">
+    <span>Dernier paquet : <strong id="last-packet">--</strong></span>
+    <span>Reçus : <strong id="packet-count">0</strong></span>
+  </div>
+
+  <div class="grid">
+    <div class="card" id="card-voltage_ch3">
+      <div>
+        <div class="label">Batterie 12V</div>
+        <div class="time" id="time-voltage_ch3">En attente...</div>
+        <div class="age" id="age-voltage_ch3">Âge : --</div>
+      </div>
+      <div class="value-box">
+        <span class="value" id="val-voltage_ch3">--</span><span class="unit">V</span>
+      </div>
+    </div>
+
+    <div class="card" id="card-temperature">
+      <div>
+        <div class="label">Température (SHT40)</div>
+        <div class="time" id="time-temperature">En attente...</div>
+        <div class="age" id="age-temperature">Âge : --</div>
+      </div>
+      <div class="value-box">
+        <span class="value" id="val-temperature">--</span><span class="unit">°C</span>
+      </div>
+    </div>
+
+    <div class="card" id="card-relative_humidity">
+      <div>
+        <div class="label">Humidité (SHT40)</div>
+        <div class="time" id="time-relative_humidity">En attente...</div>
+        <div class="age" id="age-relative_humidity">Âge : --</div>
+      </div>
+      <div class="value-box">
+        <span class="value" id="val-relative_humidity">--</span><span class="unit">%</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="node-bar">
+    <span>Passerelle RSSI : <strong id="node-rssi">--</strong></span>
+    <span>Batterie nœud : <strong id="node-battery">--</strong></span>
+  </div>
+
+  <footer>
+    Topic : yann-poul-7k3q/2/json/LongFast/!1b9e4eec
+  </footer>
+
+  <script>
+    const BROKER_URL = "wss://broker.hivemq.com:8884/mqtt";
+    const TOPIC = "yann-poul-7k3q/2/json/LongFast/!1b9e4eec";
+
+    const WARN_V = 12.2;
+    const CRIT_V = 11.8;
+
+    const METRICS = {
+      voltage_ch3: { decimals: 2 },
+      temperature: { decimals: 1 },
+      relative_humidity: { decimals: 0 }
+    };
+
+    const statusEl = document.getElementById("status");
+    const lastPacketEl = document.getElementById("last-packet");
+    const packetCountEl = document.getElementById("packet-count");
+    const nodeRssiEl = document.getElementById("node-rssi");
+    const nodeBatteryEl = document.getElementById("node-battery");
+    let packetCount = 0;
+
+    function formatRelativeAge(ts) {
+      const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+      if (diffSec < 10) return "à l'instant";
+      if (diffSec < 60) return `il y a ${diffSec} s`;
+      const diffMin = Math.floor(diffSec / 60);
+      if (diffMin < 60) return `il y a ${diffMin} min`;
+      const diffHours = Math.floor(diffMin / 60);
+      if (diffHours < 24) return `il y a ${diffHours} h`;
+      return `il y a ${Math.floor(diffHours / 24)} j`;
+    }
+
+    function refreshAllAges() {
+      Object.keys(METRICS).forEach((key) => {
+        const ts = Number(localStorage.getItem("coop_ts_" + key));
+        const ageEl = document.getElementById("age-" + key);
+        ageEl.textContent = ts > 0 ? formatRelativeAge(ts) : "Âge : --";
+      });
+    }
+
+    function applyBatteryColor(voltage) {
+      const valEl = document.getElementById("val-voltage_ch3");
+      const cardEl = document.getElementById("card-voltage_ch3");
+      valEl.classList.remove("state-ok", "state-warn", "state-err");
+      cardEl.classList.remove("state-ok", "state-warn", "state-err");
+      let cls = "state-ok";
+      if (voltage < CRIT_V) cls = "state-err";
+      else if (voltage < WARN_V) cls = "state-warn";
+      valEl.classList.add(cls);
+      cardEl.classList.add(cls);
+    }
+
+    function updateNodeHealth(rssi, batteryLevel) {
+      if (rssi !== undefined && rssi !== null && !isNaN(Number(rssi))) {
+        const text = Number(rssi) + " dBm";
+        nodeRssiEl.textContent = text;
+        localStorage.setItem("coop_node_rssi", text);
+      }
+      if (batteryLevel !== undefined && batteryLevel !== null && !isNaN(Number(batteryLevel))) {
+        const text = Number(batteryLevel) + " %";
+        nodeBatteryEl.textContent = text;
+        localStorage.setItem("coop_node_battery", text);
+      }
+    }
+
+    Object.keys(METRICS).forEach((key) => {
+      const saved = localStorage.getItem("coop_" + key);
+      const savedTime = localStorage.getItem("coop_time_" + key);
+      if (saved !== null) {
+        document.getElementById("val-" + key).textContent = saved;
+        if (key === "voltage_ch3") applyBatteryColor(Number(saved));
+      }
+      if (savedTime) {
+        document.getElementById("time-" + key).textContent = "Reçu à " + savedTime;
+      }
+    });
+
+    const savedLastPacket = localStorage.getItem("coop_last_packet");
+    if (savedLastPacket) lastPacketEl.textContent = savedLastPacket;
+
+    const savedRssi = localStorage.getItem("coop_node_rssi");
+    if (savedRssi) nodeRssiEl.textContent = savedRssi;
+
+    const savedBattery = localStorage.getItem("coop_node_battery");
+    if (savedBattery) nodeBatteryEl.textContent = savedBattery;
+
+    function parseTimeTodayOrYesterday(timeStr) {
+      if (!timeStr) return 0;
+      const parts = timeStr.split(":").map(Number);
+      if (parts.length < 2 || parts.some(isNaN)) return 0;
+
+      const now = new Date();
+      const candidate = new Date(
+        now.getFullYear(),
+        now.getMonth(),
+        now.getDate(),
+        parts[0],
+        parts[1],
+        parts[2] || 0
+      );
+
+      if (candidate.getTime() > now.getTime()) {
+        candidate.setDate(candidate.getDate() - 1);
+      }
+      return candidate.getTime();
+    }
+
+    Object.keys(METRICS).forEach((key) => {
+      const existingTs = Number(localStorage.getItem("coop_ts_" + key));
+      if (!existingTs) {
+        const savedTime = localStorage.getItem("coop_time_" + key);
+        const inferredTs = parseTimeTodayOrYesterday(savedTime);
+        if (inferredTs > 0) {
+          localStorage.setItem("coop_ts_" + key, String(inferredTs));
+        }
+      }
+    });
+
+    refreshAllAges();
+    setInterval(refreshAllAges, 15000);
+
+    function updateMetric(key, rawValue, nowTs) {
+      const num = Number(rawValue);
+      if (isNaN(num)) return;
+      const formatted = num.toFixed(METRICS[key].decimals);
+      const nowStr = new Date(nowTs).toLocaleTimeString("fr-FR", {
+        hour: "2-digit", minute: "2-digit", second: "2-digit"
+      });
+      document.getElementById("val-" + key).textContent = formatted;
+      document.getElementById("time-" + key).textContent = "Reçu à " + nowStr;
+      document.getElementById("age-" + key).textContent = formatRelativeAge(nowTs);
+      if (key === "voltage_ch3") applyBatteryColor(num);
+      localStorage.setItem("coop_" + key, formatted);
+      localStorage.setItem("coop_time_" + key, nowStr);
+      localStorage.setItem("coop_ts_" + key, String(nowTs));
+    }
+
+    function startMqtt() {
+      if (typeof mqtt === "undefined") {
+        statusEl.textContent = "Librairie MQTT absente";
+        statusEl.className = "error";
+        return;
+      }
+
+      const client = mqtt.connect(BROKER_URL, {
+        clientId: "poulailler_web_" + Math.random().toString(16).slice(2, 8),
+        reconnectPeriod: 5000,
+        protocolVersion: 4
+      });
+
+      client.on("connect", () => {
+        statusEl.textContent = "Connecté";
+        statusEl.className = "connected";
+        client.subscribe(TOPIC);
+      });
+
+      client.on("reconnect", () => {
+        statusEl.textContent = "Reconnexion...";
+        statusEl.className = "";
+      });
+
+      client.on("offline", () => {
+        statusEl.textContent = "Hors ligne";
+        statusEl.className = "error";
+      });
+
+      client.on("error", (err) => {
+        console.error("MQTT error:", err);
+        statusEl.textContent = "Erreur WSS";
+        statusEl.className = "error";
+      });
+
+      client.on("message", (topic, message) => {
+        const nowTs = Date.now();
+        const nowStr = new Date(nowTs).toLocaleTimeString("fr-FR", {
+          hour: "2-digit", minute: "2-digit", second: "2-digit"
+        });
+        packetCount += 1;
+        packetCountEl.textContent = String(packetCount);
+        lastPacketEl.textContent = nowStr;
+        localStorage.setItem("coop_last_packet", nowStr);
+
+        try {
+          const data = JSON.parse(message.toString());
+          updateNodeHealth(data.rssi, data.payload && data.payload.battery_level);
+          if (!data.payload) return;
+          Object.keys(METRICS).forEach((key) => {
+            if (data.payload[key] !== undefined && data.payload[key] !== null) {
+              updateMetric(key, data.payload[key], nowTs);
+            }
+          });
+        } catch (e) {}
+      });
+    }
+
+    if (typeof mqtt === "undefined") {
+      const fallback = document.createElement("script");
+      fallback.src = "https://unpkg.com/mqtt/dist/mqtt.min.js";
+      fallback.onload = startMqtt;
+      fallback.onerror = startMqtt;
+      document.head.appendChild(fallback);
+    } else {
+      startMqtt();
+    }
+
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") refreshAllAges();
+    });
+  </script>
+</body>
+</html>
