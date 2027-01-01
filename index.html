@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0f172a">
+<title>Poulailler — Télémétrie</title>
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  body { font-family: system-ui, sans-serif; background: #0f172a; color: #f8fafc; padding: 16px; max-width: 640px; margin: auto; }
+  section { background: #1e293b; border: 1px solid #334155; border-radius: 14px; padding: 14px; margin-top: 12px; }
+  .label, .sub { color: #94a3b8; font-size: .82rem; }
+  .value { font-size: 2rem; font-weight: 700; margin: 4px 0; }
+  svg { width: 100%; height: auto; }
+  .warn { color: #f59e0b; } .crit { color: #ef4444; } .ok { color: #22c55e; }
+</style>
+</head>
+<body>
+<h1>🐔 Poulailler</h1>
+<p id="etat" class="sub">Chargement…</p>
+
+<section><div class="label">Batterie 12 V</div><div class="value" id="v-batt12">--</div><div id="g-batt12"></div></section>
+<section><div class="label">Température</div><div class="value" id="v-temp">--</div><div id="g-temp"></div></section>
+<section><div class="label">Humidité</div><div class="value" id="v-hum">--</div><div id="g-hum"></div></section>
+<section class="sub">Batterie nœud : <b id="v-nodeBatt">--</b> · RSSI : <b id="v-rssi">--</b></section>
+
+<script>
+// Adresse du collecteur Cloudflare
+const API = "https://poulailler-collecteur.yannpix.workers.dev";
+const PERIME_MIN = 35;   // alerte si aucune mesure depuis ce délai
+const H24 = 24 * 3600 * 1000;
+const $ = id => document.getElementById(id);
+let rows = [], connecte = false, erreur = false;
+
+const dernier = k => [...rows].reverse().find(r => r[k] != null)?.[k];
+
+function graphe(k, dec) {
+  const pts = rows.filter(r => r[k] != null);
+  if (!pts.length) { $("g-" + k).innerHTML = '<div class="sub">Pas encore de données</div>'; return; }
+  const vals = pts.map(r => r[k]);
+  const min = Math.min(...vals), max = Math.max(...vals);
+  const marge = Math.max((max - min) * 0.1, k === "batt12" ? 0.1 : 1);
+  const debut = Date.now() - H24;
+  let d = "", avant = 0;
+  for (const r of pts) {
+    const x = ((r.t - debut) / H24 * 300).toFixed(1);
+    const y = (80 - (r[k] - min + marge) / (max - min + 2 * marge) * 80).toFixed(1);
+    // coupure de la courbe s'il manque plus de 65 min de données
+    d += (r.t - avant > 65 * 60000 ? `M${x} ${y}h0` : `L${x} ${y}`);
+    avant = r.t;
+  }
+  $("g-" + k).innerHTML =
+    `<svg viewBox="-2 -2 304 84"><path d="${d}" fill="none" stroke="#38bdf8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>` +
+    `<div class="sub">24 h : min ${min.toFixed(dec)} · max ${max.toFixed(dec)} (de -24 h à maintenant)</div>`;
+}
+
+function afficher() {
+  const aff = (k, dec, unite) => {
+    const v = dernier(k);
+    $("v-" + k).textContent = v == null ? "--" : Number(v).toFixed(dec) + " " + unite;
+  };
+  aff("batt12", 2, "V"); aff("temp", 1, "°C"); aff("hum", 0, "%");
+  aff("nodeBatt", 0, "%"); aff("rssi", 0, "dBm");
+  const v = dernier("batt12");
+  $("v-batt12").className = "value " + (v == null ? "" : v <= 11.8 ? "crit" : v < 12.2 ? "warn" : "ok");
+  graphe("batt12", 2); graphe("temp", 1); graphe("hum", 0);
+
+  const t = rows.at(-1)?.t;
+  const age = t ? Math.floor((Date.now() - t) / 60000) : null;
+  let texte = t ? `Dernière mesure à ${new Date(t).toLocaleTimeString("fr-CH", { hour: "2-digit", minute: "2-digit" })} (il y a ${age} min)` : "Aucune mesure enregistrée";
+  if (erreur) texte += " · serveur injoignable";
+  else if (!connecte) texte += " · collecteur en cours de connexion";
+  $("etat").textContent = texte;
+  $("etat").className = erreur || age > PERIME_MIN ? "warn" : "sub";
+}
+
+async function charger() {
+  try {
+    const r = await fetch(API, { cache: "no-store" });
+    if (!r.ok) throw new Error(r.status);
+    const data = await r.json();
+    rows = data.rows; connecte = data.connected; erreur = false;
+  } catch { erreur = true; }
+  afficher();
+}
+
+charger();
+setInterval(charger, 60000);
+// Android : recharger dès que la page revient au premier plan
+document.addEventListener("visibilitychange", () => { if (!document.hidden) charger(); });
+</script>
+</body>
+</html>
