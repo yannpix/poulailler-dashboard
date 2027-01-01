@@ -1,0 +1,11 @@
+{
+  "name": "poulailler-collecteur",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-01",
+  "durable_objects": {
+    "bindings": [{ "name": "COLLECTEUR", "class_name": "Collecteur" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Collecteur"] }],
+  // filet de sécurité : relance le collecteur toutes les 5 minutes
+  "triggers": { "crons": ["*/5 * * * *"] }
+}
