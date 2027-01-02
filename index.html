@@ -21,7 +21,6 @@
 
 <section><div class="label">Batterie 12 V</div><div class="value" id="v-batt12">--</div><div id="g-batt12"></div></section>
 <section><div class="label">Température</div><div class="value" id="v-temp">--</div><div id="g-temp"></div></section>
-<section><div class="label">Humidité</div><div class="value" id="v-hum">--</div><div id="g-hum"></div></section>
 <section class="sub">Batterie nœud : <b id="v-nodeBatt">--</b> · RSSI : <b id="v-rssi">--</b></section>
 
 <script>
@@ -59,11 +58,11 @@ function afficher() {
     const v = dernier(k);
     $("v-" + k).textContent = v == null ? "--" : Number(v).toFixed(dec) + " " + unite;
   };
-  aff("batt12", 2, "V"); aff("temp", 1, "°C"); aff("hum", 0, "%");
+  aff("batt12", 2, "V"); aff("temp", 1, "°C");
   aff("nodeBatt", 0, "%"); aff("rssi", 0, "dBm");
   const v = dernier("batt12");
   $("v-batt12").className = "value " + (v == null ? "" : v <= 11.8 ? "crit" : v < 12.2 ? "warn" : "ok");
-  graphe("batt12", 2); graphe("temp", 1); graphe("hum", 0);
+  graphe("batt12", 2); graphe("temp", 1);
 
   const t = rows.at(-1)?.t;
   const age = t ? Math.floor((Date.now() - t) / 60000) : null;
